@@ -1,0 +1,40 @@
+# =============================================================================
+# SignMotionAI — Motion Decoder Configuration
+# Token → SMPL-X Feature Reconstruction (Phase 5)
+# =============================================================================
+# These settings govern the motion_decoder module which reconstructs
+# continuous SMPL-X motion features from discrete RVQ token sequences.
+# This module is a placeholder in Phase 1–4 and fully implemented in Phase 5.
+# =============================================================================
+
+motion_decoder:
+  # Input dimension — must match generator d_model
+  input_dim: 512
+
+  # Output dimension — must match SMPL-X motion feature vector size
+  output_dim: 668
+
+  # Decoder architecture variant: "mlp" | "transformer" | "hybrid"
+  # MLP is simpler and faster; Transformer captures temporal dependencies.
+  # Start with MLP in Phase 5, upgrade if quality is insufficient.
+  architecture: "mlp"
+
+  # MLP settings (used when architecture == "mlp")
+  mlp:
+    hidden_dims: [1024, 1024, 1024]
+    dropout: 0.1
+    activation: "gelu"
+    use_layer_norm: true
+
+  # Transformer settings (used when architecture == "transformer")
+  transformer:
+    d_model: 512
+    nhead: 8
+    num_layers: 4
+    dim_feedforward: 2048
+    dropout: 0.1
+
+  # Post-processing
+  normalize_output: false          # Normalize output to unit range
+  clamp_output: true               # Clamp outputs to valid SMPL-X ranges
+  output_activation: null          # null | "tanh" | "sigmoid"

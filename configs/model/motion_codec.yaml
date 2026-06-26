@@ -1,0 +1,37 @@
+# =============================================================================
+# SignMotionAI — Motion Codec Configuration
+# Residual Vector Quantization (RVQ) Settings (Phase 2–3)
+# =============================================================================
+# The Motion-S dataset provides pre-generated RVQ tokens, so Phase 2-3 will
+# USE this codec (not train it). These parameters document the codec that
+# produced the dataset tokens, enabling future reconstruction work in Phase 5.
+# =============================================================================
+
+motion_codec:
+  # Codebook parameters (must match the Motion-S dataset)
+  token_vocab_size: 512        # Number of codes in each RVQ codebook
+  num_rvq_layers: 6            # Total hierarchical layers (base + 5 residuals)
+  code_dim: 512                # Embedding dimension of each codebook vector
+
+  # RVQ layer names in dataset order
+  layer_names:
+    - "base_tokens"
+    - "residual_1"
+    - "residual_2"
+    - "residual_3"
+    - "residual_4"
+    - "residual_5"
+
+  # Special token IDs
+  pad_token_id: 0
+  bos_token_id: 510
+  eos_token_id: 511
+
+  # Motion feature space (SMPL-X)
+  motion_feature_dim: 668      # Dimensionality of reconstructed SMPL-X frame
+
+  # Phase 5: motion reconstruction settings
+  # (populated when reconstruction module is implemented)
+  reconstruction:
+    enabled: false             # Set true in Phase 5
+    decoder_type: "mlp"        # "mlp" | "transformer"

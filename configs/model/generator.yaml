@@ -1,0 +1,47 @@
+# =============================================================================
+# SignMotionAI — Generator Model Configuration
+# Text-to-Motion Token Transformer (Phase 3)
+# =============================================================================
+# This file extends base.yaml with generator-specific hyperparameter sets.
+# Usage: ConfigLoader.load("configs/base.yaml", "configs/model/generator.yaml")
+#
+# Multiple named variants allow experiment comparison without changing base.yaml.
+# =============================================================================
+
+# Default / baseline configuration
+generator_default: &default
+  d_model: 512
+  nhead: 8
+  num_encoder_layers: 6
+  num_decoder_layers: 6
+  dim_feedforward: 2048
+  dropout: 0.1
+  max_seq_length: 512
+  activation: "gelu"
+  layer_norm_eps: 1.0e-5
+  # Token embedding settings
+  token_vocab_size: 512
+  num_rvq_layers: 6
+  # Whether to share weights between all 6 RVQ layer embedding tables
+  share_token_embeddings: false
+  # Positional encoding type: "sinusoidal" | "learned" | "rotary"
+  positional_encoding: "sinusoidal"
+
+# Small variant — for rapid prototyping on CPU / small GPU
+generator_small:
+  <<: *default
+  d_model: 256
+  nhead: 4
+  num_encoder_layers: 3
+  num_decoder_layers: 3
+  dim_feedforward: 1024
+
+# Large variant — for improved quality when GPU resources allow
+generator_large:
+  <<: *default
+  d_model: 1024
+  nhead: 16
+  num_encoder_layers: 8
+  num_decoder_layers: 8
+  dim_feedforward: 4096
+  dropout: 0.1

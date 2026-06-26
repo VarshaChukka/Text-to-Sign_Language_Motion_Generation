@@ -1,0 +1,50 @@
+# =============================================================================
+# SignMotionAI — Docker: Training Job
+# =============================================================================
+# Builds a CUDA-enabled training container.
+# Primary training target: Google Colab (direct Python execution).
+# This Dockerfile is for reproducible training on on-prem or cloud GPU VMs.
+#
+# Build: docker build -f docker/Dockerfile.train -t signmotionai-train .
+# Run:   docker run --gpus all --env-file .env \
+#            -v $(pwd)/data:/app/data \
+#            -v $(pwd)/checkpoints:/app/checkpoints \
+#            signmotionai-train python scripts/train.py
+# =============================================================================
+
+# PyTorch official image: CUDA 12.1, cuDNN 8, Python 3.11
+FROM pytorch/pytorch:2.2.0-cuda12.1-cudnn8-runtime AS base
+
+# System dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    git \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Working directory
+WORKDIR /app
+
+# ---- Dependency layer -------------------------------------------------------
+FROM base AS dependencies
+
+COPY requirements.txt .
+# Torch is already installed in the base image — skip it to avoid conflicts
+RUN grep -v "^torch" requirements.txt | pip install --no-cache-dir -r /dev/stdin
+
+# ---- Final training image ---------------------------------------------------
+FROM dependencies AS final
+
+# Copy source code and configs
+COPY src/ ./src/
+COPY configs/ ./configs/
+COPY scripts/ ./scripts/
+
+# Create directories for mounted volumes
+RUN mkdir -p data checkpoints outputs logs
+
+# Environment
+ENV PYTHONPATH=/app
+ENV PYTHONUNBUFFERED=1
+
+CMD ["python", "-c", "print('SignMotionAI training container ready. Pass a training script as CMD.')"]

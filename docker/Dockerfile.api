@@ -1,0 +1,55 @@
+# =============================================================================
+# SignMotionAI — Docker: API Service
+# =============================================================================
+# Builds the FastAPI inference service for production deployment.
+# Target: Phase 6+
+#
+# Build: docker build -f docker/Dockerfile.api -t signmotionai-api .
+# Run:   docker run -p 8000:8000 --env-file .env signmotionai-api
+# =============================================================================
+
+FROM python:3.11-slim AS base
+
+# System dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Non-root user for security
+RUN groupadd --gid 1001 appgroup \
+    && useradd --uid 1001 --gid appgroup --shell /bin/bash --create-home appuser
+
+# Working directory
+WORKDIR /app
+
+# ---- Dependency layer (cached separately from source code) ----------------
+FROM base AS dependencies
+
+COPY requirements.txt .
+
+# Install CPU-only PyTorch for the API service (no CUDA needed for inference
+# unless running models locally — in that case swap the index URL below).
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir -r requirements.txt
+
+# ---- Final image -----------------------------------------------------------
+FROM dependencies AS final
+
+# Copy source code
+COPY src/ ./src/
+COPY configs/ ./configs/
+
+# Change ownership to non-root user
+RUN chown -R appuser:appgroup /app
+USER appuser
+
+# Expose API port
+EXPOSE 8000
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD curl -f http://localhost:8000/health || exit 1
+
+# Start the API server
+CMD ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

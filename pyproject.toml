@@ -1,0 +1,134 @@
+# =============================================================================
+# SignMotionAI — pyproject.toml
+# Tool configuration for black, isort, pytest, mypy, and coverage.
+# =============================================================================
+
+[build-system]
+requires = ["setuptools>=68.0.0", "wheel"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "signmotionai"
+version = "0.1.0"
+description = "End-to-end AI application converting natural language to 3D sign language animations."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+keywords = ["sign-language", "motion-generation", "transformers", "deep-learning", "nlp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+"Source Code" = "https://github.com/YOUR_USERNAME/signmotionai"
+"Issue Tracker" = "https://github.com/YOUR_USERNAME/signmotionai/issues"
+
+# =============================================================================
+# Black — Code Formatter
+# =============================================================================
+[tool.black]
+line-length = 100
+target-version = ["py311", "py312"]
+include = '\.pyi?$'
+exclude = '''
+/(
+    \.eggs
+  | \.git
+  | \.mypy_cache
+  | \.pytest_cache
+  | \.venv
+  | _build
+  | build
+  | dist
+  | notebooks
+)/
+'''
+
+# =============================================================================
+# isort — Import Sorter
+# =============================================================================
+[tool.isort]
+profile = "black"
+line_length = 100
+known_first_party = ["src"]
+known_third_party = [
+    "torch", "transformers", "numpy", "pandas",
+    "sklearn", "matplotlib", "fastapi", "pydantic",
+    "yaml", "tqdm"
+]
+sections = ["FUTURE", "STDLIB", "THIRDPARTY", "FIRSTPARTY", "LOCALFOLDER"]
+force_sort_within_sections = true
+
+# =============================================================================
+# pytest — Test Runner
+# =============================================================================
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--strict-markers",
+    "--tb=short",
+    "--color=yes",
+]
+markers = [
+    "unit: Fast, isolated unit tests with no I/O.",
+    "integration: Integration tests that may touch disk or network.",
+    "slow: Tests that are slow and should only run in CI.",
+    "gpu: Tests that require a CUDA-enabled GPU.",
+]
+
+# =============================================================================
+# Coverage
+# =============================================================================
+[tool.coverage.run]
+source = ["src"]
+omit = [
+    "tests/*",
+    "notebooks/*",
+    "scripts/*",
+    "src/api/*",          # Tested separately via httpx
+    "**/__init__.py",
+]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 70
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "@abstractmethod",
+]
+
+# =============================================================================
+# mypy — Static Type Checker
+# =============================================================================
+[tool.mypy]
+python_version = "3.11"
+strict = false                    # Start permissive, tighten over time
+warn_return_any = true
+warn_unused_configs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+disallow_incomplete_defs = true
+no_implicit_optional = true
+ignore_missing_imports = true     # Many ML libs lack complete stubs
+exclude = ["notebooks/", "scripts/", "frontend/"]
+
+[[tool.mypy.overrides]]
+module = ["torch.*", "transformers.*", "sklearn.*", "matplotlib.*"]
+ignore_missing_imports = true

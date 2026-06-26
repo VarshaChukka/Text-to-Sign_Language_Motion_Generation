@@ -1,0 +1,161 @@
+# =============================================================================
+# SignMotionAI — Base Configuration
+# =============================================================================
+#
+# This file is the single source of truth for all project configuration.
+# Values can be overridden by:
+#   1. Model-specific configs in configs/model/
+#   2. Environment variables (see .env.example)
+#   3. Python: ConfigLoader.load(overrides={...})
+#
+# Environment variable substitution syntax: ${VAR_NAME:-default_value}
+# If VAR_NAME is set in the environment (or .env), that value is used.
+# Otherwise, the default_value after :- is used.
+# =============================================================================
+
+# ---------------------------------------------------------------------------
+# Project Metadata
+# ---------------------------------------------------------------------------
+project:
+  name: "SignMotionAI"
+  version: "0.1.0"
+  description: "Natural language to 3D sign language animation pipeline."
+  seed: 42
+  # Device: auto | cpu | cuda | mps
+  # "auto" selects the best available device at runtime.
+  device: "${DEVICE:-auto}"
+
+# ---------------------------------------------------------------------------
+# Data Pipeline
+# ---------------------------------------------------------------------------
+data:
+  # Root data directory — override per environment
+  data_dir: "${DATA_DIR:-data}"
+
+  # Subdirectories (relative to data_dir or absolute if overridden)
+  raw_dir: "${DATA_RAW_DIR:-data/raw}"
+  processed_dir: "${DATA_PROCESSED_DIR:-data/processed}"
+  splits_dir: "${DATA_SPLITS_DIR:-data/splits}"
+  cache_dir: "${DATA_CACHE_DIR:-data/cache}"
+
+  # Dataset filename (inside raw_dir)
+  train_filename: "train.csv"
+
+  # Train / validation / test split ratios (must sum to 1.0)
+  train_split: 0.85
+  val_split: 0.10
+  test_split: 0.05
+
+  # Sequence length limits
+  # Set from EDA results (Phase 2 will refine these)
+  max_sentence_length: 128   # Max word-piece tokens per sentence
+  max_token_length: 256      # Max motion token sequence length
+
+  # DataLoader settings
+  num_workers: 4
+  pin_memory: true
+  prefetch_factor: 2
+
+# ---------------------------------------------------------------------------
+# Model Architecture
+# ---------------------------------------------------------------------------
+model:
+  # ---------- Text Encoder (pre-trained, frozen initially) ----------------
+  text_encoder:
+    name: "google/flan-t5-base"   # HuggingFace model ID
+    freeze: true                   # Freeze during Stage 1 training
+    output_dim: 768                # Encoder hidden size (T5-base)
+
+  # ---------- Motion Token Generator (Transformer Decoder) ----------------
+  generator:
+    d_model: 512                  # Internal model dimension
+    nhead: 8                      # Number of attention heads
+    num_encoder_layers: 6         # Cross-attention encoder layers
+    num_decoder_layers: 6         # Autoregressive decoder layers
+    dim_feedforward: 2048         # FFN intermediate dimension
+    dropout: 0.1
+    max_seq_length: 512           # Maximum generation length (tokens)
+    activation: "gelu"
+
+  # ---------- RVQ / Motion Codec (read-only in Phase 3) -------------------
+  motion_codec:
+    token_vocab_size: 512         # Codebook size per RVQ layer
+    num_rvq_layers: 6             # Number of hierarchical RVQ layers
+    # Decoder architecture details are Phase 5 scope
+
+  # ---------- Motion Decoder (SMPL-X reconstruction) ----------------------
+  motion_decoder:
+    input_dim: 512                # Token embedding dimension
+    output_dim: 668               # SMPL-X feature vector dimension
+    hidden_dims: [1024, 1024]     # MLP hidden layer sizes
+    dropout: 0.1
+
+# ---------------------------------------------------------------------------
+# Training
+# ---------------------------------------------------------------------------
+training:
+  learning_rate: 1.0e-4
+  min_learning_rate: 1.0e-6      # LR scheduler lower bound
+  batch_size: 32
+  num_epochs: 100
+  warmup_steps: 4000             # Linear warmup for LR scheduler
+  gradient_clip_norm: 1.0        # Max gradient norm for clipping
+  weight_decay: 1.0e-5
+  label_smoothing: 0.1           # Cross-entropy label smoothing factor
+  accumulate_grad_batches: 1     # Gradient accumulation steps (set >1 for large models on small GPU)
+
+  # Checkpointing
+  save_every_n_epochs: 5
+  keep_last_n_checkpoints: 3
+
+  # Evaluation frequency
+  eval_every_n_steps: 500
+
+  # Early stopping
+  early_stopping_patience: 10    # Stop if val_loss doesn't improve for N evals
+  early_stopping_min_delta: 1.0e-4
+
+# ---------------------------------------------------------------------------
+# Inference
+# ---------------------------------------------------------------------------
+inference:
+  checkpoint_path: null           # Override with path to a trained checkpoint
+  max_generation_length: 512
+  temperature: 1.0
+  top_k: 0                        # 0 = disabled (use top_p instead)
+  top_p: 0.9                      # Nucleus sampling probability mass
+  repetition_penalty: 1.0         # 1.0 = no penalty
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+logging:
+  level: "${LOG_LEVEL:-INFO}"     # DEBUG | INFO | WARNING | ERROR | CRITICAL
+  log_dir: "${LOG_DIR:-logs}"
+  log_filename: "signmotionai.log"
+  max_bytes: 10485760             # 10 MB per log file before rotation
+  backup_count: 5                 # Number of rotated log files to retain
+  json_format: false              # true = structured JSON logs (for production)
+  console: true                   # Enable console (stdout) logging
+
+  # TensorBoard
+  tensorboard:
+    enabled: true
+    log_dir: "${TENSORBOARD_DIR:-logs/tensorboard}"
+    flush_secs: 30
+
+  # Weights & Biases (disabled by default; enable in Phase 4)
+  wandb:
+    enabled: false
+    project: "signmotionai"
+    entity: null                  # Your wandb username/org
+    tags: []
+
+# ---------------------------------------------------------------------------
+# Paths (consolidated for easy override)
+# ---------------------------------------------------------------------------
+paths:
+  data_dir: "${DATA_DIR:-data}"
+  checkpoint_dir: "${CHECKPOINT_DIR:-checkpoints}"
+  output_dir: "${OUTPUT_DIR:-outputs}"
+  log_dir: "${LOG_DIR:-logs}"
