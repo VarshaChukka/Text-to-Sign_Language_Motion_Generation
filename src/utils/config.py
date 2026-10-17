@@ -155,7 +155,21 @@ def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any
 # ---------------------------------------------------------------------------
 
 
-class ProjectConfig(BaseModel):
+class StrictBaseModel(BaseModel):
+    """
+    Base class for all SignMotionAI config models.
+
+    Sets ``extra="forbid"`` so that unrecognized keys in a YAML file or
+    override dict raise a validation error immediately, instead of being
+    silently discarded. This prevents configuration drift where a value
+    is edited in YAML but has no effect because the schema doesn't define
+    that field (or the field was moved/renamed and the YAML wasn't updated).
+    """
+
+    model_config = {"extra": "forbid"}
+
+
+class ProjectConfig(StrictBaseModel):
     """Top-level project metadata."""
 
     name: str = "SignMotionAI"
@@ -173,7 +187,7 @@ class ProjectConfig(BaseModel):
         return v
 
 
-class DataConfig(BaseModel):
+class DataConfig(StrictBaseModel):
     """Data pipeline configuration."""
 
     data_dir: str = "data"
@@ -182,6 +196,7 @@ class DataConfig(BaseModel):
     splits_dir: str = "data/splits"
     cache_dir: str = "data/cache"
     train_filename: str = "train.csv"
+    test_filename: str = "test.csv"
     train_split: float = 0.85
     val_split: float = 0.10
     test_split: float = 0.05
@@ -190,6 +205,23 @@ class DataConfig(BaseModel):
     num_workers: int = 4
     pin_memory: bool = True
     prefetch_factor: int = 2
+
+    # ---- Raw dataset layout (Phase 3) --------------------------------
+    bvh_subdir: str = "Train_bvh"
+    """Subdirectory of ``raw_dir`` containing per-sample .bvh motion capture files."""
+
+    motion_features_subdir: str = "Motion-Features"
+    """Subdirectory of ``raw_dir`` containing per-sample .npy SMPL-X feature files."""
+
+    # ---- Processed dataset output (Phase 3) ---------------------------
+    processed_train_filename: str = "train_processed.jsonl"
+    """Filename (inside ``processed_dir``) for the preprocessed training records."""
+
+    processed_test_filename: str = "test_processed.jsonl"
+    """Filename (inside ``processed_dir``) for the preprocessed test records."""
+
+    processed_metadata_filename: str = "preprocessing_metadata.json"
+    """Filename (inside ``processed_dir``) for the preprocessing run summary/metadata."""
 
     @model_validator(mode="after")
     def _validate_splits(self) -> "DataConfig":
@@ -208,8 +240,43 @@ class DataConfig(BaseModel):
     def processed_dir_path(self) -> Path:
         return Path(self.processed_dir)
 
+    @property
+    def bvh_dir_path(self) -> Path:
+        """Resolved path to the raw .bvh directory: ``{raw_dir}/{bvh_subdir}``."""
+        return self.raw_dir_path / self.bvh_subdir
 
-class TextEncoderConfig(BaseModel):
+    @property
+    def motion_features_dir_path(self) -> Path:
+        """Resolved path to the raw .npy directory: ``{raw_dir}/{motion_features_subdir}``."""
+        return self.raw_dir_path / self.motion_features_subdir
+
+    @property
+    def train_csv_path(self) -> Path:
+        """Resolved path to the raw training CSV."""
+        return self.raw_dir_path / self.train_filename
+
+    @property
+    def test_csv_path(self) -> Path:
+        """Resolved path to the raw test CSV."""
+        return self.raw_dir_path / self.test_filename
+
+    @property
+    def processed_train_path(self) -> Path:
+        """Resolved path to the processed training JSONL output."""
+        return self.processed_dir_path / self.processed_train_filename
+
+    @property
+    def processed_test_path(self) -> Path:
+        """Resolved path to the processed test JSONL output."""
+        return self.processed_dir_path / self.processed_test_filename
+
+    @property
+    def processed_metadata_path(self) -> Path:
+        """Resolved path to the preprocessing metadata JSON output."""
+        return self.processed_dir_path / self.processed_metadata_filename
+
+
+class TextEncoderConfig(StrictBaseModel):
     """Pre-trained text encoder settings."""
 
     name: str = "google/flan-t5-base"
@@ -217,7 +284,7 @@ class TextEncoderConfig(BaseModel):
     output_dim: int = 768
 
 
-class GeneratorConfig(BaseModel):
+class GeneratorConfig(StrictBaseModel):
     """Text-to-token Transformer generator architecture."""
 
     d_model: int = 512
@@ -249,7 +316,12 @@ class GeneratorConfig(BaseModel):
         return self
 
 
-class MotionCodecConfig(BaseModel):
+class ReconstructionConfig(StrictBaseModel):
+    enabled: bool = False
+    decoder_type: str = "mlp"
+
+
+class MotionCodecConfig(StrictBaseModel):
     """RVQ motion codec parameters (read from dataset)."""
 
     token_vocab_size: int = 512
@@ -265,28 +337,38 @@ class MotionCodecConfig(BaseModel):
     bos_token_id: int = 510
     eos_token_id: int = 511
     motion_feature_dim: int = 668
+    reconstruction: ReconstructionConfig = Field(default_factory=ReconstructionConfig)
 
 
-class MLPDecoderConfig(BaseModel):
+class TransformerDecoderConfig(StrictBaseModel):
+    d_model: int = 512
+    nhead: int = 8
+    num_layers: int = 4
+    dim_feedforward: int = 2048
+    dropout: float = 0.1
+
+
+class MLPDecoderConfig(StrictBaseModel):
     hidden_dims: List[int] = Field(default=[1024, 1024, 1024])
     dropout: float = 0.1
     activation: str = "gelu"
     use_layer_norm: bool = True
 
 
-class MotionDecoderConfig(BaseModel):
+class MotionDecoderConfig(StrictBaseModel):
     """SMPL-X motion reconstruction decoder."""
 
     input_dim: int = 512
     output_dim: int = 668
     architecture: str = "mlp"
     mlp: MLPDecoderConfig = Field(default_factory=MLPDecoderConfig)
+    transformer: TransformerDecoderConfig = Field(default_factory=TransformerDecoderConfig)
     normalize_output: bool = False
     clamp_output: bool = True
     output_activation: Optional[str] = None
 
 
-class ModelConfig(BaseModel):
+class ModelConfig(StrictBaseModel):
     """Container for all model sub-configurations."""
 
     text_encoder: TextEncoderConfig = Field(default_factory=TextEncoderConfig)
@@ -295,7 +377,7 @@ class ModelConfig(BaseModel):
     motion_decoder: MotionDecoderConfig = Field(default_factory=MotionDecoderConfig)
 
 
-class TrainingConfig(BaseModel):
+class TrainingConfig(StrictBaseModel):
     """Training loop hyperparameters."""
 
     learning_rate: float = 1e-4
@@ -314,7 +396,7 @@ class TrainingConfig(BaseModel):
     early_stopping_min_delta: float = 1e-4
 
 
-class InferenceConfig(BaseModel):
+class InferenceConfig(StrictBaseModel):
     """Inference-time generation settings."""
 
     checkpoint_path: Optional[str] = None
@@ -325,20 +407,20 @@ class InferenceConfig(BaseModel):
     repetition_penalty: float = 1.0
 
 
-class TensorBoardConfig(BaseModel):
+class TensorBoardConfig(StrictBaseModel):
     enabled: bool = True
     log_dir: str = "logs/tensorboard"
     flush_secs: int = 30
 
 
-class WandbConfig(BaseModel):
+class WandbConfig(StrictBaseModel):
     enabled: bool = False
     project: str = "signmotionai"
     entity: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
 
 
-class LoggingConfig(BaseModel):
+class LoggingConfig(StrictBaseModel):
     """Logging and monitoring configuration."""
 
     level: str = "INFO"
@@ -352,7 +434,7 @@ class LoggingConfig(BaseModel):
     wandb: WandbConfig = Field(default_factory=WandbConfig)
 
 
-class PathsConfig(BaseModel):
+class PathsConfig(StrictBaseModel):
     """Consolidated output path configuration."""
 
     data_dir: str = "data"
@@ -369,7 +451,7 @@ class PathsConfig(BaseModel):
         return Path(self.output_dir)
 
 
-class SignMotionConfig(BaseModel):
+class SignMotionConfig(StrictBaseModel):
     """
     Root configuration object for SignMotionAI.
 
@@ -385,7 +467,7 @@ class SignMotionConfig(BaseModel):
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
     paths: PathsConfig = Field(default_factory=PathsConfig)
 
-    model_config = {"arbitrary_types_allowed": True}
+    model_config = {"extra": "forbid", "arbitrary_types_allowed": True}
 
     def __repr__(self) -> str:
         return (

@@ -1,7 +1,7 @@
 """
 signmotionai.models.generator
 ==============================
-Text-to-motion-token Transformer (Phase 3).
+Text-to-motion-token Transformer (Phase 4.1).
 
 Architecture overview
 ---------------------
@@ -16,21 +16,42 @@ Key design decisions
    learnable parameters and stabilise training.
 
 2. **Hierarchical token generation**:
-   The 6 RVQ token layers can be generated via two strategies:
-   - Sequential: generate all 6 layers autoregressively (simpler, slower).
-   - Parallel: generate all layers simultaneously with shared decoder
-     (faster, more complex, added in a later iteration).
-   Phase 3 starts with the sequential strategy.
+   The 6 RVQ token layers are generated via the sequential strategy:
+   one autoregressive decoder pass per layer, sharing the same encoder memory.
 
 3. **Teacher forcing** during training:
    Ground-truth token sequences from the dataset are used as decoder inputs,
    with a cross-entropy loss over the vocabulary of size 512.
 
-Planned modules (Phase 3)
---------------------------
-model.py          — SignMotionGenerator: full seq2seq model
-encoder.py        — TextEncoder wrapper around HuggingFace model
-decoder.py        — MotionTokenDecoder: autoregressive Transformer decoder
-embeddings.py     — Token + positional embedding layers
-attention.py      — Custom attention variants if needed
+Public API
+----------
+- ``SignMotionGenerator``     — full seq2seq model
+- ``GeneratorOutput``         — typed output dataclass
+- ``TextEncoder``             — Flan-T5 encoder wrapper
+- ``MotionTokenDecoder``      — autoregressive Transformer decoder
+- ``MotionTokenEmbedding``    — RVQ token embedding layer
+- ``SinusoidalPositionalEncoding`` — fixed sinusoidal PE
+- ``LearnedPositionalEncoding``    — learnable PE
+- ``build_positional_encoding``    — PE factory
 """
+
+from src.models.generator.encoder import TextEncoder
+from src.models.generator.embeddings import (
+    MotionTokenEmbedding,
+    SinusoidalPositionalEncoding,
+    LearnedPositionalEncoding,
+    build_positional_encoding,
+)
+from src.models.generator.decoder import MotionTokenDecoder
+from src.models.generator.model import SignMotionGenerator, GeneratorOutput
+
+__all__ = [
+    "SignMotionGenerator",
+    "GeneratorOutput",
+    "TextEncoder",
+    "MotionTokenDecoder",
+    "MotionTokenEmbedding",
+    "SinusoidalPositionalEncoding",
+    "LearnedPositionalEncoding",
+    "build_positional_encoding",
+]

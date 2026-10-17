@@ -38,8 +38,21 @@ data:
   splits_dir: "${DATA_SPLITS_DIR:-data/splits}"
   cache_dir: "${DATA_CACHE_DIR:-data/cache}"
 
-  # Dataset filename (inside raw_dir)
+  # Dataset filenames (inside raw_dir)
   train_filename: "train.csv"
+  test_filename: "test.csv"
+
+  # Raw dataset subdirectories (inside raw_dir) — auxiliary per-sample files.
+  # NOTE: raw_dir contents are treated as immutable; the pipeline only reads
+  # from these paths, never writes to them.
+  bvh_subdir: "Train_bvh"
+  motion_features_subdir: "Motion-Features"
+
+  # Processed dataset outputs (inside processed_dir), written by the
+  # preprocessor. Safe to regenerate/delete — never hand-edited.
+  processed_train_filename: "train_processed.jsonl"
+  processed_test_filename: "test_processed.jsonl"
+  processed_metadata_filename: "preprocessing_metadata.json"
 
   # Train / validation / test split ratios (must sum to 1.0)
   train_split: 0.85
@@ -76,20 +89,49 @@ model:
     dropout: 0.1
     max_seq_length: 512           # Maximum generation length (tokens)
     activation: "gelu"
+    layer_norm_eps: 1.0e-5
+    token_vocab_size: 512
+    num_rvq_layers: 6
+    share_token_embeddings: false
+    positional_encoding: "sinusoidal"
 
   # ---------- RVQ / Motion Codec (read-only in Phase 3) -------------------
   motion_codec:
     token_vocab_size: 512         # Codebook size per RVQ layer
     num_rvq_layers: 6             # Number of hierarchical RVQ layers
-    # Decoder architecture details are Phase 5 scope
+    code_dim: 512
+    layer_names:
+      - "base_tokens"
+      - "residual_1"
+      - "residual_2"
+      - "residual_3"
+      - "residual_4"
+      - "residual_5"
+    pad_token_id: 0
+    bos_token_id: 510
+    eos_token_id: 511
+    motion_feature_dim: 668
+    reconstruction:
+      enabled: false
+      decoder_type: "mlp"
 
   # ---------- Motion Decoder (SMPL-X reconstruction) ----------------------
   motion_decoder:
     input_dim: 512                # Token embedding dimension
     output_dim: 668               # SMPL-X feature vector dimension
-    hidden_dims: [1024, 1024]     # MLP hidden layer sizes
-    dropout: 0.1
 
+    architecture: "mlp"           # "mlp" | "transformer" | "hybrid"
+
+    mlp:
+      hidden_dims: [1024, 1024]   # MLP hidden layer sizes
+      dropout: 0.1
+
+    transformer:
+      d_model: 512
+      nhead: 8
+      num_layers: 4
+      dim_feedforward: 2048
+      dropout: 0.1
 # ---------------------------------------------------------------------------
 # Training
 # ---------------------------------------------------------------------------

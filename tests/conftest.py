@@ -137,6 +137,147 @@ def tmp_data_dir(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.fixture
+def synthetic_raw_dataset(tmp_path: Path) -> Dict[str, Any]:
+    """
+    Build a small, deterministic synthetic raw dataset on disk, mirroring
+    the real Motion-S layout (``train.csv``, ``test.csv``,
+    ``Motion-Features/*.npy``).
+
+    Used by Phase 3 data-pipeline tests instead of the real dataset (which
+    is not present in this environment — see project_report.md). Every
+    row's outcome is deliberately deterministic and documented via the
+    returned dict so tests can assert on exact keep/drop behavior.
+
+    Returns
+    -------
+    Dict[str, Any]
+        Keys:
+          - ``raw_dir`` (Path): root of the synthetic raw dataset.
+          - ``kept_train_ids`` (List[str]): sample_ids expected to survive
+            preprocessing.
+          - ``missing_feature_ids`` (List[str]): sample_ids dropped because
+            their ``.npy`` file is (deliberately) absent.
+          - ``malformed_token_id`` (str): sample_id with an unparsable
+            token column.
+          - ``empty_sentence_id`` (str): sample_id with an empty sentence.
+          - ``kept_test_ids`` (List[str]): sample_ids expected to survive
+            in the token-less test split.
+          - ``dropped_test_id`` (str): test-split sample_id with an empty
+            sentence (expected to be dropped).
+    """
+    import numpy as np
+    import pandas as pd
+
+    raw_dir = tmp_path / "raw"
+    features_dir = raw_dir / "Motion-Features"
+    bvh_dir = raw_dir / "Train_bvh"
+    features_dir.mkdir(parents=True)
+    bvh_dir.mkdir(parents=True)
+
+    kept_train_ids = [f"{1000 + i}" for i in range(4)]
+    missing_feature_ids = [f"{1000 + i}" for i in (4, 5)]
+    malformed_token_id = "2000"
+    empty_sentence_id = "2001"
+
+    rows = []
+    for sid in kept_train_ids + missing_feature_ids:
+        seq_len = 3
+        rows.append(
+            {
+                "id": sid,
+                "sentence": f"Sentence for sample {sid}",
+                "gloss": f"GLOSS {sid} //",
+                "base_tokens": "[1, 2, 3]",
+                "residual_1": "[1, 2, 3]",
+                "residual_2": "[1, 2, 3]",
+                "residual_3": "[1, 2, 3]",
+                "residual_4": "[1, 2, 3]",
+                "residual_5": "[1, 2, 3]",
+            }
+        )
+        if sid in kept_train_ids:
+            np.save(features_dir / f"{sid}.npy", np.zeros((seq_len, 668), dtype="float32"))
+            (bvh_dir / f"{sid}.bvh").write_text("HIERARCHY\n")
+        # missing_feature_ids: deliberately no .npy written
+
+    rows.append(
+        {
+            "id": malformed_token_id,
+            "sentence": "Broken token row",
+            "gloss": "BROKEN",
+            "base_tokens": "not-a-list",
+            "residual_1": "[1]",
+            "residual_2": "[1]",
+            "residual_3": "[1]",
+            "residual_4": "[1]",
+            "residual_5": "[1]",
+        }
+    )
+    np.save(features_dir / f"{malformed_token_id}.npy", np.zeros((1, 668), dtype="float32"))
+
+    rows.append(
+        {
+            "id": empty_sentence_id,
+            "sentence": "",
+            "gloss": "EMPTY",
+            "base_tokens": "[1, 2]",
+            "residual_1": "[1, 2]",
+            "residual_2": "[1, 2]",
+            "residual_3": "[1, 2]",
+            "residual_4": "[1, 2]",
+            "residual_5": "[1, 2]",
+        }
+    )
+    np.save(features_dir / f"{empty_sentence_id}.npy", np.zeros((2, 668), dtype="float32"))
+
+    pd.DataFrame(rows).to_csv(raw_dir / "train.csv", index=False)
+
+    kept_test_ids = ["3000", "3001"]
+    dropped_test_id = "3002"
+    test_rows = [
+        {"id": kept_test_ids[0], "sentence": "First test sentence", "gloss": "TEST ONE"},
+        {"id": kept_test_ids[1], "sentence": "Second test sentence", "gloss": ""},
+        {"id": dropped_test_id, "sentence": "", "gloss": "SHOULD DROP"},
+    ]
+    pd.DataFrame(test_rows).to_csv(raw_dir / "test.csv", index=False)
+
+    return {
+        "raw_dir": raw_dir,
+        "kept_train_ids": kept_train_ids,
+        "missing_feature_ids": missing_feature_ids,
+        "malformed_token_id": malformed_token_id,
+        "empty_sentence_id": empty_sentence_id,
+        "kept_test_ids": kept_test_ids,
+        "dropped_test_id": dropped_test_id,
+    }
+
+
+@pytest.fixture
+def phase3_config(synthetic_raw_dataset: Dict[str, Any], tmp_path: Path):
+    """
+    A fully validated ``SignMotionConfig`` pointed at the
+    ``synthetic_raw_dataset`` fixture's raw directory, with a
+    ``processed_dir`` inside ``tmp_path`` (auto-cleaned by pytest).
+    """
+    from src.utils.config import ConfigLoader
+
+    return ConfigLoader.load(
+        overrides={
+            "data": {
+                "raw_dir": str(synthetic_raw_dataset["raw_dir"]),
+                "processed_dir": str(tmp_path / "processed"),
+                "num_workers": 0,
+                "train_split": 0.75,
+                "val_split": 0.25,
+                "test_split": 0.0,
+            },
+            "training": {"batch_size": 2},
+            "logging": {"console": False},
+        }
+    )
+
+
 # ---------------------------------------------------------------------------
 # Logging Fixtures
 # ---------------------------------------------------------------------------

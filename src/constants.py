@@ -159,6 +159,26 @@ All columns that must be present in the dataset CSV for the pipeline to function
 Used for upfront schema validation during data loading.
 """
 
+DATASET_ID_COL_CANDIDATES: tuple[str, ...] = ("id", "file_id")
+"""
+Candidate column names for the raw dataset's per-row unique identifier.
+
+Used to resolve auxiliary raw files that are NOT stored inline in the CSV:
+  - ``Train_bvh/{id}.bvh``
+  - ``Motion-Features/{id}.npy``
+
+The first column name found (in this order) in the CSV header is used as
+the identifier column for a given file. If neither is present, samples are
+still processed but auxiliary file resolution is skipped (bvh/motion-feature
+paths are recorded as unavailable).
+"""
+
+MOTION_FEATURES_EXTENSION: str = ".npy"
+"""File extension for raw SMPL-X motion feature arrays."""
+
+BVH_EXTENSION: str = ".bvh"
+"""File extension for raw BioVision Hierarchy motion capture files."""
+
 # ---------------------------------------------------------------------------
 # File / Artifact Extensions
 # ---------------------------------------------------------------------------
