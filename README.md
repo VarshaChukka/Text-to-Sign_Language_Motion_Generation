@@ -1,1 +1,0 @@
-# Text-to-Sign_Language_Motion_Generation-
