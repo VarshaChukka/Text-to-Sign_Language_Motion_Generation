@@ -1,0 +1,59 @@
+# =============================================================================
+# SignMotionAI — Development Dependencies
+# =============================================================================
+# Install with: pip install -r requirements-dev.txt
+# These packages are NOT included in Docker production images.
+
+# Pull in all production deps first
+-r requirements.txt
+
+# -----------------------------------------------------------------------------
+# Testing
+# -----------------------------------------------------------------------------
+pytest>=8.2.0
+pytest-cov>=5.0.0
+# Coverage reporting integrated into pytest
+
+# -----------------------------------------------------------------------------
+# Code Quality
+# -----------------------------------------------------------------------------
+black>=24.4.0
+# Opinionated code formatter (line length configured in pyproject.toml)
+
+isort>=5.13.0
+# Import sorter — configured to be compatible with black
+
+flake8>=7.0.0
+# PEP8 linter
+
+flake8-bugbear>=24.4.0
+# Additional flake8 checks for common bugs
+
+# -----------------------------------------------------------------------------
+# Type Checking
+# -----------------------------------------------------------------------------
+mypy>=1.10.0
+types-PyYAML>=6.0.12
+types-tqdm>=4.66.0
+pandas-stubs>=2.2.0
+# Type stubs for mypy
+
+# -----------------------------------------------------------------------------
+# Git Hooks
+# -----------------------------------------------------------------------------
+pre-commit>=3.7.0
+# Runs formatters/linters automatically before each commit
+
+# -----------------------------------------------------------------------------
+# Jupyter / Notebooks (local development)
+# -----------------------------------------------------------------------------
+jupyter>=1.0.0
+ipykernel>=6.29.0
+ipywidgets>=8.1.0
+# For running notebooks locally (Colab already has these installed)
+
+# -----------------------------------------------------------------------------
+# HTTP Testing (Phase 6 — FastAPI)
+# -----------------------------------------------------------------------------
+httpx>=0.27.0
+# Required by pytest for async FastAPI test client

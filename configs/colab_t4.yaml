@@ -1,0 +1,158 @@
+# =============================================================================
+# SignMotionAI — Google Colab T4 Production Training Configuration
+# =============================================================================
+# Usage:
+#   python scripts/train.py --config configs/colab_t4.yaml
+#
+# Designed for NVIDIA T4 (15 GB VRAM, Turing FP16 Tensor Cores, 2 vCPUs).
+# Preserves the generator architecture and effective batch size of 32 while
+# lowering peak activation memory and aligning warmup/checkpointing for Colab.
+# =============================================================================
+
+project:
+  name: "SignMotionAI"
+  version: "0.1.0"
+  description: "Natural language to 3D sign language animation pipeline (Colab T4)."
+  seed: 42
+  device: "${DEVICE:-cuda}"
+
+data:
+  data_dir: "${DATA_DIR:-data}"
+  raw_dir: "${DATA_RAW_DIR:-data/raw}"
+  processed_dir: "${DATA_PROCESSED_DIR:-data/processed}"
+  splits_dir: "${DATA_SPLITS_DIR:-data/splits}"
+  cache_dir: "${DATA_CACHE_DIR:-data/cache}"
+
+  train_filename: "train.csv"
+  test_filename: "test.csv"
+  bvh_subdir: "Train_bvh"
+  motion_features_subdir: "Motion-Features"
+
+  processed_train_filename: "train_processed.jsonl"
+  processed_test_filename: "test_processed.jsonl"
+  processed_metadata_filename: "preprocessing_metadata.json"
+
+  train_split: 0.85
+  val_split: 0.10
+  test_split: 0.05
+
+  # Aligned with model.generator.max_seq_length (512).
+  # Only 41/12,463 valid samples exceed 512 and are truncated, not dropped.
+  max_sentence_length: 128
+  max_token_length: 512
+
+  # Colab instances provide 2 vCPUs; 2 workers avoids worker RAM bloat.
+  num_workers: 2
+  pin_memory: true
+  prefetch_factor: 2
+
+model:
+  text_encoder:
+    name: "google/flan-t5-base"
+    freeze: true
+    output_dim: 768
+
+  generator:
+    d_model: 512
+    nhead: 8
+    num_encoder_layers: 6
+    num_decoder_layers: 6
+    dim_feedforward: 2048
+    dropout: 0.1
+    max_seq_length: 512
+    activation: "gelu"
+    layer_norm_eps: 1.0e-5
+    token_vocab_size: 512
+    num_rvq_layers: 6
+    share_token_embeddings: false
+    positional_encoding: "sinusoidal"
+
+  motion_codec:
+    token_vocab_size: 512
+    num_rvq_layers: 6
+    code_dim: 512
+    layer_names:
+      - "base_tokens"
+      - "residual_1"
+      - "residual_2"
+      - "residual_3"
+      - "residual_4"
+      - "residual_5"
+    pad_token_id: 512
+    bos_token_id: 513
+    eos_token_id: 514
+    motion_feature_dim: 668
+    reconstruction:
+      enabled: false
+      decoder_type: "mlp"
+
+  motion_decoder:
+    input_dim: 512
+    output_dim: 668
+    architecture: "mlp"
+    mlp:
+      hidden_dims: [1024, 1024]
+      dropout: 0.1
+    transformer:
+      d_model: 512
+      nhead: 8
+      num_layers: 4
+      dim_feedforward: 2048
+      dropout: 0.1
+
+training:
+  learning_rate: 1.0e-4
+  min_learning_rate: 1.0e-6
+
+  # Physical batch size 8 x gradient accumulation 4 = effective batch size 32.
+  # Keeps 6 sequential RVQ decoder passes safely within T4 15 GB VRAM on 512-token batches.
+  # Re-evaluate physical batch_size (e.g. 16 x 2) only after inspecting T4 smoke-test VRAM.
+  batch_size: 8
+  accumulate_grad_batches: 4
+
+  # ~11,151 train samples -> ~348 optimizer steps/epoch -> ~17,400 total steps over 50 epochs.
+  num_epochs: 50
+  warmup_steps: 1000             # ~2.9 epochs (~5.7% of total steps) instead of 4000
+  gradient_clip_norm: 1.0
+  weight_decay: 1.0e-5
+  label_smoothing: 0.1
+
+  # Google Drive checkpoint retention: best.pt + latest.pt + last 2 periodic (~3 GB total)
+  save_every_n_epochs: 5
+  keep_last_n_checkpoints: 2
+  eval_every_n_steps: 500
+
+  early_stopping_patience: 10
+  early_stopping_min_delta: 1.0e-4
+
+inference:
+  checkpoint_path: null
+  max_generation_length: 512
+  temperature: 1.0
+  top_k: 0
+  top_p: 0.9
+  repetition_penalty: 1.0
+
+logging:
+  level: "${LOG_LEVEL:-INFO}"
+  log_dir: "${LOG_DIR:-/content/drive/MyDrive/SignMotionAI_Logs}"
+  log_filename: "signmotionai.log"
+  max_bytes: 10485760
+  backup_count: 5
+  json_format: false
+  console: true
+  tensorboard:
+    enabled: true
+    log_dir: "${TENSORBOARD_DIR:-/content/drive/MyDrive/SignMotionAI_Logs/tensorboard}"
+    flush_secs: 30
+  wandb:
+    enabled: false
+    project: "signmotionai"
+    entity: null
+    tags: ["colab-t4", "generator-only"]
+
+paths:
+  data_dir: "${DATA_DIR:-data}"
+  checkpoint_dir: "${CHECKPOINT_DIR:-/content/drive/MyDrive/SignMotionAI_Checkpoints}"
+  output_dir: "${OUTPUT_DIR:-/content/drive/MyDrive/SignMotionAI_Outputs}"
+  log_dir: "${LOG_DIR:-/content/drive/MyDrive/SignMotionAI_Logs}"

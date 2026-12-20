@@ -1,0 +1,70 @@
+{
+  "directories": {
+    "raw": true,
+    "processed": true,
+    "interim": true,
+    "external": true,
+    "raw/Train_bvh": true,
+    "raw/Motion-Features": true
+  },
+  "files": {
+    "train.csv": {
+      "exists": true,
+      "size_bytes": 31815741
+    },
+    "test.csv": {
+      "exists": true,
+      "size_bytes": 214792
+    },
+    "sample_submission.csv": {
+      "exists": true,
+      "size_bytes": 716
+    },
+    "on_disk_bvhs_count": 12467,
+    "on_disk_feats_count": 12463
+  },
+  "csv_schemas": {
+    "train.csv": {
+      "rows": 12467,
+      "columns": [
+        "id",
+        "sentence",
+        "gloss",
+        "bvh_path",
+        "base_tokens",
+        "residual_1",
+        "residual_2",
+        "residual_3",
+        "residual_4",
+        "residual_5"
+      ]
+    },
+    "test.csv": {
+      "rows": 3000,
+      "columns": [
+        "id",
+        "sentence",
+        "gloss"
+      ]
+    },
+    "sample_submission.csv": {
+      "rows": 5,
+      "columns": [
+        "id",
+        "base_tokens",
+        "residual_1",
+        "residual_2",
+        "residual_3",
+        "residual_4",
+        "residual_5"
+      ]
+    }
+  },
+  "integrity": {
+    "missing_bvhs": 0,
+    "missing_feats": 4,
+    "orphan_bvhs": 0,
+    "orphan_feats": 0,
+    "corrupt_rows": 0
+  }
+}

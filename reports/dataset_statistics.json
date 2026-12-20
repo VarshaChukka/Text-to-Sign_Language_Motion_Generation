@@ -1,0 +1,49 @@
+{
+  "num_samples": 12463,
+  "missing_samples_skipped": 4,
+  "sentence_length": {
+    "min": 2,
+    "max": 151,
+    "mean": 6.98,
+    "median": 6
+  },
+  "gloss_length": {
+    "min": 1,
+    "max": 50,
+    "mean": 4.83,
+    "median": 4
+  },
+  "token_length": {
+    "min": 24,
+    "max": 1853,
+    "mean": 108.15,
+    "median": 98
+  },
+  "vocab_size": 4211,
+  "token_value_range": {
+    "base_tokens": {
+      "min": 0,
+      "max": 511
+    },
+    "residual_1": {
+      "min": 0,
+      "max": 511
+    },
+    "residual_2": {
+      "min": 0,
+      "max": 511
+    },
+    "residual_3": {
+      "min": 0,
+      "max": 511
+    },
+    "residual_4": {
+      "min": 0,
+      "max": 511
+    },
+    "residual_5": {
+      "min": 0,
+      "max": 511
+    }
+  }
+}
