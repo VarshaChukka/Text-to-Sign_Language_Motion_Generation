@@ -120,6 +120,16 @@ class TestEncoderFreeze:
         enc = _make_encoder(freeze=True)
         assert enc.num_parameters(trainable_only=True) == 0
 
+    def test_train_call_keeps_frozen_encoder_in_eval_mode(self):
+        enc = _make_encoder(freeze=True)
+        enc.train(True)
+        assert enc.training is False
+        assert enc._model.training is False
+
+        enc_unfrozen = _make_encoder(freeze=False)
+        enc_unfrozen.train(True)
+        assert enc_unfrozen.training is True
+
 
 class TestEncodeMethod:
     def test_returns_two_tensors(self):

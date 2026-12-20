@@ -38,6 +38,9 @@ ENV/
 env.bak/
 venv.bak/
 .conda/
+*_env/
+.venv*/
+venv*/
 
 # Distribution / packaging
 .tox/
@@ -209,7 +212,10 @@ tmp/
 temp/
 *.tmp
 *.bak
+*.backup
+*.bkp
 *.swp
 *.orig
 .scratch/
 scratch/
+motion_env/

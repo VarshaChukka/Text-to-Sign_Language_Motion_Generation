@@ -6,31 +6,47 @@ Reusable batch collation for variable-length motion token sequences.
 Responsibilities
 ----------------
 - Dynamically pad variable-length RVQ token sequences within a batch to
-  the batch's own maximum length (NOT a fixed/hardcoded maximum — the
-  final max sequence length is a training-phase decision, per the
-  pre-Phase-3 scope agreement).
+  the batch's own maximum length (capped at ``max_seq_len`` if supplied —
+  see below).
 - Build boolean attention masks marking real vs. padded positions.
 - Batch all 6 RVQ token layers together, ready for a future Transformer
   generator (batch-first tensors of shape ``(batch, seq_len)`` per layer).
-- Remain agnostic to *how* the final max sequence length will be chosen;
-  callers may truncate before collation if a fixed max is later adopted.
 
 Padding value
 --------------
-Uses ``src.constants.PAD_TOKEN_ID`` (currently ``0``) for token padding,
-consistent with the rest of the codebase. As documented in
-``docs/project_report.md`` (pre-Phase-3 issue #1), this value currently
-overlaps the valid motion-token range ``[0, 509]``; the padding/attention
-mask (not the raw token value) is therefore what training code MUST use
-to distinguish real tokens from padding — never the token value alone.
-This collate function produces that mask precisely so downstream code
-never needs to infer padding from token values.
+Uses ``src.constants.PAD_TOKEN_ID`` (currently ``512``) for token padding.
+512 is deliberately outside the RVQ codebook [0, 511] so that:
+  - Token ID 0 (a genuine motion code) is never confused with padding.
+  - ``nn.CrossEntropyLoss(ignore_index=512)`` correctly ignores only
+    pad positions and never suppresses real token-0 supervision.
+  - ``nn.Embedding(padding_idx=512)`` zeroes only the pad row (512th),
+    leaving all 512 real token embeddings fully trained.
+
+Maximum sequence length (Issue 2 fix)
+--------------------------------------
+The generator's positional encoding is pre-computed for ``max_seq_len``
+positions (default 512, from ``configs/base.yaml``
+``model.generator.max_seq_length``).  Passing a batch whose
+``max(seq_lengths)`` exceeds that limit would cause an index-out-of-range
+error in ``SinusoidalPositionalEncoding.forward`` (or silently wrong output).
+
+Strategy: **truncate, not drop**.
+When ``max_seq_len`` is provided to :func:`collate_motion_batch`, any
+sequence longer than ``max_seq_len`` is silently truncated to exactly
+``max_seq_len`` tokens.  Based on the dataset audit:
+  - 12,422 / 12,463 valid samples (99.7 %) are ≤ 512 tokens — no data lost.
+  - 41 samples exceed 512 tokens; their first 512 tokens are retained.
+
+Callers that want truncation should pass ``max_seq_len`` explicitly.  The
+``build_train_dataloader`` / ``build_val_dataloader`` functions in
+``dataloader.py`` wire this via ``functools.partial`` using the generator
+configuration so training is always safe.
 """
 
 from __future__ import annotations
 
 import dataclasses
-from typing import List, Sequence
+from typing import List, Optional, Sequence
 
 import torch
 
@@ -106,6 +122,7 @@ class MotionBatch:
 def collate_motion_batch(
     items: Sequence[MotionDatasetItem],
     pad_token_id: int = PAD_TOKEN_ID,
+    max_seq_len: Optional[int] = None,
 ) -> MotionBatch:
     """
     Collate a list of :class:`MotionDatasetItem` into a padded ``MotionBatch``.
@@ -115,8 +132,8 @@ def collate_motion_batch(
     (token-less) batches. Use :func:`collate_text_only_batch` for those.
 
     Sequence length is dynamic per batch: the longest sample in ``items``
-    determines ``max_seq_len`` for this batch specifically. No fixed
-    maximum is hardcoded anywhere in this function.
+    determines ``max_seq_len`` for this batch specifically (after optional
+    truncation — see below).
 
     Parameters
     ----------
@@ -124,7 +141,21 @@ def collate_motion_batch(
         Items to collate, typically supplied by a ``DataLoader``.
     pad_token_id : int
         Token ID used to pad shorter sequences. Defaults to
-        :data:`src.constants.PAD_TOKEN_ID`.
+        :data:`src.constants.PAD_TOKEN_ID` (512, outside the codebook).
+    max_seq_len : Optional[int]
+        If provided, any sequence whose ``sequence_length`` exceeds this
+        value is **truncated** to exactly ``max_seq_len`` tokens before
+        padding.  This prevents positional-encoding shape errors when the
+        generator's ``max_seq_length`` is 512 and a handful of training
+        samples are longer.
+
+        Strategy rationale: truncation is preferred over dropping because
+        the vast majority of each oversized sample's motion content is
+        preserved (only the tail is lost).  Sequences that exactly equal
+        ``max_seq_len`` are passed through unchanged.
+
+        Set this to ``config.model.generator.max_seq_length`` in production
+        training code (wired automatically by ``build_train_dataloader``).
 
     Returns
     -------
@@ -147,13 +178,23 @@ def collate_motion_batch(
         )
 
     batch_size = len(items)
-    seq_lengths = [item.motion_sample.sequence_length for item in items]  # type: ignore[union-attr]
-    max_seq_len = max(seq_lengths)
+    # Compute each sample's effective length: truncate to max_seq_len if given.
+    seq_lengths = [
+        (
+            min(item.motion_sample.sequence_length, max_seq_len)  # type: ignore[union-attr]
+            if max_seq_len is not None
+            else item.motion_sample.sequence_length  # type: ignore[union-attr]
+        )
+        for item in items
+    ]
+    max_seq_in_batch = max(seq_lengths)
 
     tokens = torch.full(
-        (batch_size, NUM_RVQ_LAYERS, max_seq_len), fill_value=pad_token_id, dtype=torch.long
+        (batch_size, NUM_RVQ_LAYERS, max_seq_in_batch),
+        fill_value=pad_token_id,
+        dtype=torch.long,
     )
-    attention_mask = torch.zeros((batch_size, max_seq_len), dtype=torch.bool)
+    attention_mask = torch.zeros((batch_size, max_seq_in_batch), dtype=torch.bool)
 
     sample_ids: List[str] = []
     sentences: List[str] = []
@@ -162,10 +203,14 @@ def collate_motion_batch(
     for i, item in enumerate(items):
         sample = item.motion_sample
         assert sample is not None  # guaranteed by the `missing` check above
-        seq_len = sample.sequence_length
+        seq_len = seq_lengths[i]  # already capped at max_seq_len
 
         for layer_idx, layer in enumerate(sample.all_token_layers):
-            tokens[i, layer_idx, :seq_len] = torch.tensor(layer, dtype=torch.long)
+            # layer[:seq_len] handles the truncation: if seq_len < len(layer)
+            # only the first seq_len tokens are stored.
+            tokens[i, layer_idx, :seq_len] = torch.tensor(
+                layer[:seq_len], dtype=torch.long
+            )
 
         attention_mask[i, :seq_len] = True
         sample_ids.append(item.sample_id)

@@ -52,7 +52,7 @@ from typing import Optional
 import torch
 import torch.nn as nn
 
-from src.constants import NUM_RVQ_LAYERS, PAD_TOKEN_ID
+from src.constants import NUM_RVQ_LAYERS, PAD_TOKEN_ID, TOKEN_EMBEDDING_VOCAB_SIZE
 from src.utils.config import GeneratorConfig
 from src.utils.logging import get_logger
 
@@ -82,8 +82,17 @@ class MotionTokenEmbedding(nn.Module):
 
     Notes
     -----
-    ``PAD_TOKEN_ID`` is passed to ``nn.Embedding`` as ``padding_idx`` so the
-    pad embedding is forced to the zero vector and receives no gradient.
+    The embedding table has ``TOKEN_EMBEDDING_VOCAB_SIZE`` rows (515) rather
+    than ``TOKEN_VOCAB_SIZE`` (512) so that PAD (512), BOS (513), and EOS
+    (514) are all valid indices.  ``PAD_TOKEN_ID`` is passed to
+    ``nn.Embedding`` as ``padding_idx`` so PyTorch forces that row to the
+    zero vector and excludes it from gradient updates.  The 512 genuine
+    motion-token rows [0, 511] are unaffected — in particular token ID 0
+    retains a learned, non-zero embedding.
+
+    The **output projection** (in :class:`MotionTokenDecoder`) stays at
+    exactly ``TOKEN_VOCAB_SIZE`` (512) classes because the generator only
+    predicts genuine motion codes, never PAD / BOS / EOS.
     """
 
     def __init__(self, config: GeneratorConfig) -> None:
@@ -95,15 +104,20 @@ class MotionTokenEmbedding(nn.Module):
         self.scale: float = math.sqrt(config.d_model)
 
         if self.share:
-            # All RVQ layers share one embedding table
+            # All RVQ layers share one embedding table.
+            # Table size = TOKEN_EMBEDDING_VOCAB_SIZE (= TOKEN_VOCAB_SIZE + 3 = 515)
+            # covering genuine motion codes [0,511], PAD=512, BOS=513, EOS=514.
+            # padding_idx=PAD_TOKEN_ID zeroes the PAD row and blocks its gradient.
             self.embedding = nn.Embedding(
-                self.vocab_size, self.d_model, padding_idx=PAD_TOKEN_ID
+                TOKEN_EMBEDDING_VOCAB_SIZE, self.d_model, padding_idx=PAD_TOKEN_ID
             )
         else:
-            # Independent table per RVQ layer
+            # Independent table per RVQ layer, same size argument as shared case.
             self.embeddings = nn.ModuleList(
                 [
-                    nn.Embedding(self.vocab_size, self.d_model, padding_idx=PAD_TOKEN_ID)
+                    nn.Embedding(
+                        TOKEN_EMBEDDING_VOCAB_SIZE, self.d_model, padding_idx=PAD_TOKEN_ID
+                    )
                     for _ in range(self.num_layers)
                 ]
             )
@@ -212,13 +226,36 @@ class SinusoidalPositionalEncoding(nn.Module):
         Parameters
         ----------
         seq_len : int
-            Sequence length of the current batch.
+            Sequence length of the current batch.  Must be ≤ ``max_len``
+            (the value passed at construction time; equals
+            ``config.max_seq_length``, default 512).
+
+            If ``seq_len`` exceeds ``max_len`` a ``ValueError`` is raised
+            rather than silently producing a mismatched tensor.  In
+            practice this path is unreachable during training because
+            ``collate_motion_batch`` (wired by ``build_train_dataloader``)
+            truncates every sequence to ``max_seq_length`` before it
+            reaches the model.
 
         Returns
         -------
         torch.Tensor
             Shape ``(1, seq_len, d_model)``.  Broadcastable over batch.
+
+        Raises
+        ------
+        ValueError
+            If ``seq_len > max_len``.
         """
+        max_len: int = self.pe.size(1)  # type: ignore[union-attr]
+        if seq_len > max_len:
+            raise ValueError(
+                f"SinusoidalPositionalEncoding: seq_len ({seq_len}) exceeds "
+                f"max_len ({max_len}).  Truncate the sequence to at most "
+                f"max_len tokens before calling the model.  During training "
+                f"this is handled automatically by collate_motion_batch with "
+                f"max_seq_len=config.model.generator.max_seq_length."
+            )
         pe: torch.Tensor = self.pe[:, :seq_len, :]  # type: ignore[index]
         return self.dropout(pe)
 

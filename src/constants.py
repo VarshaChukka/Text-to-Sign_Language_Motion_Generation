@@ -54,29 +54,94 @@ Ordered names of the RVQ token columns as they appear in the dataset CSV.
 Index 0 is coarsest (base); index 5 is finest (residual_5).
 """
 
-# Special token IDs used during sequence generation
-PAD_TOKEN_ID: int = 0
-"""Padding token ID used to align variable-length sequences in batches."""
+# ---------------------------------------------------------------------------
+# Special token IDs (all outside the genuine motion-token codebook [0, 511])
+# ---------------------------------------------------------------------------
+#
+# Token-ID layout
+# ---------------
+#   [0 … 511]  — genuine RVQ motion codes (the full codebook)
+#      512      — PAD  : batch-padding sentinel; no motion meaning
+#      513      — BOS  : beginning-of-sequence; prepended by _shift_right
+#      514      — EOS  : end-of-sequence; reserved for future autoregressive stop
+#
+# BOS and EOS were previously 510 and 511, which are valid motion-code IDs.
+# That conflict caused two problems:
+#   1. The generator's teacher-forcing input could corrupt embeddings of
+#      genuine codes 510/511 by routing BOS/EOS through the same rows.
+#   2. Any loss masking or codebook lookup using those IDs would alias
+#      genuine motion tokens, silently degrading training signal.
+#
+# Moving them to 513 / 514 (beyond the codebook) eliminates both problems.
+# The decoder-input embedding table must have >= 515 rows (0–514 inclusive)
+# while the output projection stays at exactly 512 classes (genuine codes only).
 
-BOS_TOKEN_ID: int = 510
+PAD_TOKEN_ID: int = 512
+"""
+Padding token ID used to align variable-length sequences in batches.
+
+The RVQ codebook occupies IDs [0, 511].  Token ID 0 is a **genuine**
+motion code that appears in real training samples; using 0 as the pad
+token would cause:
+
+  1. ``nn.Embedding(padding_idx=0)`` zeroing and blocking gradients for
+     the token-0 embedding row.
+  2. ``nn.CrossEntropyLoss(ignore_index=0)`` silently discarding all
+     positions whose ground-truth target equals 0.
+
+PAD=512 avoids both problems.  Any code that previously used ``0`` for
+padding **must** use this constant instead.
+"""
+
+BOS_TOKEN_ID: int = 513
 """
 Beginning-of-sequence token ID.
-Used as the first decoder input token during autoregressive generation.
-Value 510 is reserved and will not appear as a motion code in the codebook.
+
+Prepended by ``SignMotionGenerator._shift_right`` to form the teacher-
+forced decoder input.  Value 513 is outside the genuine motion-code
+range [0, 511] and outside the pad sentinel (512), so it has no
+unintended alias in either the codebook or the loss function.
+
+Previously 510 (a valid motion code) — changed to 513.
 """
 
-EOS_TOKEN_ID: int = 511
+EOS_TOKEN_ID: int = 514
 """
 End-of-sequence token ID.
-The generator produces this token to signal the end of motion generation.
-Value 511 is the maximum valid token ID and is reserved for this purpose.
+
+Reserved for future autoregressive stopping logic; not yet consumed
+by the loss or the generator.  Value 514 is beyond the codebook,
+PAD (512), and BOS (513).
+
+Previously 511 (a valid motion code) — changed to 514.
 """
 
-MOTION_TOKEN_ID_RANGE: tuple[int, int] = (0, 509)
+MOTION_TOKEN_ID_RANGE: tuple[int, int] = (0, 511)
 """
-Valid range of actual motion token IDs (exclusive of special tokens).
-Real motion codes are integers in [0, 509].
+Inclusive range of genuine RVQ motion token IDs.
+
+All 512 values in [0, 511] are real motion codes that may appear in
+training data.  None of them is reserved for padding, BOS, or EOS —
+those sentinels now live at 512, 513, and 514 respectively.
 """
+
+TOKEN_EMBEDDING_VOCAB_SIZE: int = TOKEN_VOCAB_SIZE + 3
+"""
+Total number of rows in the **decoder-input** token embedding table.
+
+Breakdown:
+  TOKEN_VOCAB_SIZE (512)  — genuine motion-code rows [0, 511]
+  + 1 row at index 512    — PAD_TOKEN_ID  (zero vector, no gradient)
+  + 1 row at index 513    — BOS_TOKEN_ID  (learned)
+  + 1 row at index 514    — EOS_TOKEN_ID  (learned; reserved)
+  ─────────────────────────────────────────────────────
+  = 515 rows total
+
+The **output** projection is *not* affected — it remains at exactly
+TOKEN_VOCAB_SIZE (512) classes because the generator predicts only
+genuine motion codes, never PAD / BOS / EOS.
+"""
+
 
 # ---------------------------------------------------------------------------
 # SMPL-X Body Model Constants

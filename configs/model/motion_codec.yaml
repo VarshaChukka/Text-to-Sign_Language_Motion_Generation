@@ -22,10 +22,10 @@ motion_codec:
     - "residual_4"
     - "residual_5"
 
-  # Special token IDs
-  pad_token_id: 0
-  bos_token_id: 510
-  eos_token_id: 511
+  # Special token IDs — all outside the genuine motion-code range [0, 511]
+  pad_token_id: 512  # First slot beyond the codebook; zero-embedding, excluded from loss
+  bos_token_id: 513  # Decoder input prefix; was 510 (a genuine motion code) — fixed
+  eos_token_id: 514  # Reserved for future autoregressive stop; was 511 — fixed
 
   # Motion feature space (SMPL-X)
   motion_feature_dim: 668      # Dimensionality of reconstructed SMPL-X frame

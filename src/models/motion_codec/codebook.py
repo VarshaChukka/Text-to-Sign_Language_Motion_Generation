@@ -73,10 +73,15 @@ class MotionCodec(nn.Module):
         self.code_dim = config.code_dim
         self.pad_token_id = config.pad_token_id
 
-        # Create an independent embedding table for each RVQ layer
+        # Create an independent embedding table for each RVQ layer.
+        # The table must have at least (pad_token_id + 1) rows so that the
+        # padding sentinel is a valid index.  When pad_token_id == vocab_size
+        # (the standard case: PAD=512, vocab=[0,511]) we need vocab_size + 1
+        # rows.  When pad_token_id < vocab_size we use vocab_size rows.
+        num_embeddings = max(self.vocab_size, self.pad_token_id + 1)
         self.codebooks = nn.ModuleList([
             nn.Embedding(
-                num_embeddings=self.vocab_size,
+                num_embeddings=num_embeddings,
                 embedding_dim=self.code_dim,
                 padding_idx=self.pad_token_id
             )

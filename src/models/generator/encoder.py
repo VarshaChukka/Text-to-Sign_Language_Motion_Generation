@@ -184,6 +184,19 @@ class TextEncoder(nn.Module):
 
         return outputs.last_hidden_state, attention_mask
 
+    def train(self, mode: bool = True) -> "TextEncoder":
+        """
+        Keep the encoder strictly in evaluation mode when ``config.freeze`` is ``True``.
+
+        PyTorch's ``nn.Module.train(True)`` propagates recursively to all
+        submodules when ``SignMotionGenerator.train()`` is called. Without this
+        override, Flan-T5 dropout layers would activate during training even
+        when parameter gradients are disabled.
+        """
+        if self.config.freeze:
+            return super().train(False)
+        return super().train(mode)
+
     @property
     def is_frozen(self) -> bool:
         """``True`` if all encoder parameters are frozen (``requires_grad=False``)."""
@@ -220,7 +233,8 @@ class TextEncoder(nn.Module):
         )
 
     def _freeze(self) -> None:
-        """Freeze all encoder parameters."""
+        """Freeze all encoder parameters and lock evaluation mode."""
         for param in self._model.parameters():
             param.requires_grad = False
         self._model.eval()
+        self.eval()

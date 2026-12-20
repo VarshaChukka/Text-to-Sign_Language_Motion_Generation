@@ -60,9 +60,10 @@ data:
   test_split: 0.05
 
   # Sequence length limits
-  # Set from EDA results (Phase 2 will refine these)
+  # Aligned with model.generator.max_seq_length (512). Audit confirmed 99.7%
+  # of samples are <= 512 tokens; longer sequences are truncated, not dropped.
   max_sentence_length: 128   # Max word-piece tokens per sentence
-  max_token_length: 256      # Max motion token sequence length
+  max_token_length: 512      # Max motion token sequence length
 
   # DataLoader settings
   num_workers: 4
@@ -107,9 +108,9 @@ model:
       - "residual_3"
       - "residual_4"
       - "residual_5"
-    pad_token_id: 0
-    bos_token_id: 510
-    eos_token_id: 511
+    pad_token_id: 512  # Must be outside [0,511] codebook; token 0 is a genuine motion code
+    bos_token_id: 513  # Outside codebook [0,511]; was 510 (a genuine motion code) — fixed
+    eos_token_id: 514  # Outside codebook [0,511]; was 511 (a genuine motion code) — fixed
     motion_feature_dim: 668
     reconstruction:
       enabled: false

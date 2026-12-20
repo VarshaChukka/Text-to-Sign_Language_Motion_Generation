@@ -29,6 +29,7 @@ splitting the training data.
 
 from __future__ import annotations
 
+import functools
 from typing import Optional, Tuple
 
 from torch.utils.data import DataLoader, Subset
@@ -112,6 +113,28 @@ def split_train_val(
 # ---------------------------------------------------------------------------
 
 
+def resolve_effective_max_seq_len(config: SignMotionConfig) -> int:
+    """
+    Resolve the effective motion token sequence limit from config.
+
+    Returns ``min(config.data.max_token_length, config.model.generator.max_seq_length)``
+    so batches never exceed the generator's positional encoding capacity while
+    honoring any tighter data cap. Logs a warning when the two values differ.
+    """
+    data_max = config.data.max_token_length
+    gen_max = config.model.generator.max_seq_length
+    effective = min(data_max, gen_max)
+    if data_max != gen_max:
+        logger.warning(
+            "Config sequence-length mismatch: data.max_token_length=%d vs "
+            "model.generator.max_seq_length=%d; enforcing effective limit %d.",
+            data_max,
+            gen_max,
+            effective,
+        )
+    return effective
+
+
 def _common_loader_kwargs(config: SignMotionConfig, shuffle: bool, drop_last: bool) -> dict:
     """Shared DataLoader kwargs sourced from configuration (no hardcoding)."""
     data_cfg = config.data
@@ -135,6 +158,13 @@ def build_train_dataloader(
     """
     Build the training ``DataLoader`` (shuffled, drops the last partial batch).
 
+    The collate function is configured with
+    ``max_seq_len = config.model.generator.max_seq_length`` so any sequence
+    longer than the generator's positional encoding table is truncated before
+    it reaches the model.  This is the deliberate strategy for the 41 training
+    samples whose sequence length exceeds 512 (see ``collate.py`` module
+    docstring for full rationale).
+
     Parameters
     ----------
     config : SignMotionConfig
@@ -146,9 +176,11 @@ def build_train_dataloader(
         and pass the resulting subset here instead.
     """
     ds = dataset if dataset is not None else MotionDataset.from_config(config, split="train")
+    max_seq = resolve_effective_max_seq_len(config)
+    _collate_fn = functools.partial(collate_motion_batch, max_seq_len=max_seq)
     return DataLoader(
         ds,
-        collate_fn=collate_motion_batch,
+        collate_fn=_collate_fn,
         **_common_loader_kwargs(config, shuffle=True, drop_last=True),
     )
 
@@ -160,11 +192,17 @@ def build_val_dataloader(
     """
     Build the validation ``DataLoader`` (not shuffled, keeps the last
     partial batch so no validation samples are silently dropped).
+
+    Like ``build_train_dataloader``, sequences are capped at
+    ``config.model.generator.max_seq_length`` tokens to prevent
+    positional-encoding shape errors.
     """
     ds = dataset if dataset is not None else MotionDataset.from_config(config, split="train")
+    max_seq = resolve_effective_max_seq_len(config)
+    _collate_fn = functools.partial(collate_motion_batch, max_seq_len=max_seq)
     return DataLoader(
         ds,
-        collate_fn=collate_motion_batch,
+        collate_fn=_collate_fn,
         **_common_loader_kwargs(config, shuffle=False, drop_last=False),
     )
 

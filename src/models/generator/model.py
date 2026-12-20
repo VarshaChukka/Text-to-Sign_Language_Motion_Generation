@@ -206,8 +206,19 @@ class SignMotionGenerator(nn.Module):
             the decoder input.
         tgt_key_padding_mask : Optional[torch.Tensor]
             Shape ``(batch, tgt_seq_len)``.  ``True`` at padding positions of
-            the *target* sequence.  If ``None``, no target padding mask is
-            applied.
+            the **shifted** decoder input sequence (``True`` = ignore in
+            ``nn.TransformerDecoder`` convention).
+
+            If ``None`` the mask is derived automatically from
+            ``target_tokens``: any position whose **layer-0** target token
+            equals ``PAD_TOKEN_ID`` (512) is considered padding.  The mask
+            is then shifted to match the decoder input (BOS prepended, last
+            column dropped), so that BOS at position 0 is always real and
+            the remaining positions reflect the true padding of the original
+            sequence.
+
+            Pass an explicit mask only when you have already computed and
+            shifted it yourself (e.g. in custom inference pipelines).
 
         Returns
         -------
@@ -222,7 +233,16 @@ class SignMotionGenerator(nn.Module):
             target:     [t0, t1, t2, ..., t_{T-1}]
             decoder in: [BOS, t0, t1, ..., t_{T-2}]
             decoder out / logits align with: [t0, t1, ..., t_{T-1}]
+
+        The ``tgt_key_padding_mask`` for the decoder input therefore also
+        shifts by one:
+
+            target pad mask:       [False, False, ..., True, True]
+            decoder input pad mask: [False, False, ..., True, True]
+                                    ↑ BOS=real, rest follow target[0..T-2]
         """
+        from src.constants import PAD_TOKEN_ID  # local import avoids circular
+
         # ── 1. Encode text ──────────────────────────────────────────────
         memory, src_mask = self.text_encoder.forward(input_ids, attention_mask)
         # memory: (B, S, enc_dim)   src_mask: (B, S)  1=real, 0=pad
@@ -235,7 +255,30 @@ class SignMotionGenerator(nn.Module):
         # target_tokens: (B, 6, T)
         decoder_input = self._shift_right(target_tokens)           # (B, 6, T)
 
-        # ── 3. Decode each RVQ layer ─────────────────────────────────────
+        # ── 3. Build target key-padding mask if not provided ─────────────
+        # Use layer-0 targets as the reference: if a position is PAD_TOKEN_ID
+        # there, all RVQ layers share the same sequence length so it is padded
+        # in every layer.
+        #
+        # After _shift_right, decoder position 0 is always BOS (real), and
+        # decoder position i (i ≥ 1) corresponds to original target position
+        # i-1.  The shifted mask is therefore:
+        #   shifted_mask = [False | target_pad_mask[:, :-1]]
+        # where False marks BOS as always real.
+        if tgt_key_padding_mask is None:
+            # target_pad_mask: (B, T)  True = pad position
+            target_pad_mask = (target_tokens[:, 0, :] == PAD_TOKEN_ID)  # (B, T)
+            # Shift: prepend one False column for BOS, drop the last column.
+            bos_col = torch.zeros(
+                target_pad_mask.size(0), 1,
+                dtype=torch.bool,
+                device=target_pad_mask.device,
+            )
+            tgt_key_padding_mask = torch.cat(
+                [bos_col, target_pad_mask[:, :-1]], dim=1
+            )  # (B, T)  True=ignore
+
+        # ── 4. Decode each RVQ layer ─────────────────────────────────────
         all_logits: List[torch.Tensor] = []
         for layer_idx in range(self.num_rvq_layers):
             tgt_layer = decoder_input[:, layer_idx, :]             # (B, T)

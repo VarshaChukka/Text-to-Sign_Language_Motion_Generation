@@ -28,7 +28,7 @@ def _make_config(**kwargs) -> MotionCodecConfig:
         token_vocab_size=VOCAB_SIZE,
         num_rvq_layers=NUM_LAYERS,
         code_dim=CODE_DIM,
-        pad_token_id=0,
+        pad_token_id=512,   # Must be outside the RVQ codebook [0, 511]; 512 is PAD_TOKEN_ID
     )
     defaults.update(kwargs)
     return MotionCodecConfig(**defaults)
@@ -48,9 +48,10 @@ class TestMotionCodecInit:
         assert isinstance(codec.codebooks, nn.ModuleList)
 
     def test_pad_token_handled(self):
-        codec = MotionCodec(_make_config(pad_token_id=0))
-        # pad token should be exactly zero
-        assert codec.codebooks[0].weight[0].abs().max().item() == pytest.approx(0.0)
+        codec = MotionCodec(_make_config(pad_token_id=512))
+        # With padding_idx=512, the 512th row of the embedding table should be
+        # the zero vector (nn.Embedding forces padding_idx row to zeros).
+        assert codec.codebooks[0].weight[512].abs().max().item() == pytest.approx(0.0)
 
 
 class TestMotionCodecForward:

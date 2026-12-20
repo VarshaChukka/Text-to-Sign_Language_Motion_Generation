@@ -201,7 +201,7 @@ class DataConfig(StrictBaseModel):
     val_split: float = 0.10
     test_split: float = 0.05
     max_sentence_length: int = 128
-    max_token_length: int = 256
+    max_token_length: int = 512
     num_workers: int = 4
     pin_memory: bool = True
     prefetch_factor: int = 2
@@ -333,11 +333,46 @@ class MotionCodecConfig(StrictBaseModel):
             "residual_3", "residual_4", "residual_5",
         ]
     )
-    pad_token_id: int = 0
-    bos_token_id: int = 510
-    eos_token_id: int = 511
+    # Special token IDs — all must be outside the genuine motion-code range [0, 511].
+    # Layout:  512 = PAD  |  513 = BOS  |  514 = EOS  (see src/constants.py).
+    pad_token_id: int = 512
+    bos_token_id: int = 513
+    eos_token_id: int = 514
     motion_feature_dim: int = 668
     reconstruction: ReconstructionConfig = Field(default_factory=ReconstructionConfig)
+
+    @model_validator(mode="after")
+    def _validate_special_tokens(self) -> "MotionCodecConfig":
+        """
+        Ensure PAD, BOS, and EOS are distinct and outside the genuine
+        motion-code range [0, token_vocab_size - 1].
+
+        The full codebook occupies IDs [0, token_vocab_size - 1] (default
+        [0, 511]).  Any special token that falls inside this range would
+        silently alias a real motion code, corrupting loss masking, embedding
+        tables (padding_idx), or teacher-forcing inputs.
+        """
+        codebook_max = self.token_vocab_size - 1
+        specials = {
+            "pad_token_id": self.pad_token_id,
+            "bos_token_id": self.bos_token_id,
+            "eos_token_id": self.eos_token_id,
+        }
+        for name, value in specials.items():
+            if 0 <= value <= codebook_max:
+                raise ValueError(
+                    f"{name} ({value}) overlaps the RVQ codebook [0, {codebook_max}]. "
+                    f"Special tokens must be outside the genuine motion-code range. "
+                    f"Use values > {codebook_max} (e.g. PAD=512, BOS=513, EOS=514)."
+                )
+        # All three must be distinct
+        ids = list(specials.values())
+        if len(set(ids)) != len(ids):
+            raise ValueError(
+                f"pad_token_id, bos_token_id, and eos_token_id must all be distinct. "
+                f"Got: pad={self.pad_token_id}, bos={self.bos_token_id}, eos={self.eos_token_id}."
+            )
+        return self
 
 
 class TransformerDecoderConfig(StrictBaseModel):

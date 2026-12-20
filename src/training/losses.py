@@ -26,6 +26,10 @@ class RVQCrossEntropyLoss(nn.Module):
     ----------
     ignore_index : int
         The pad token ID to ignore during loss computation.
+        Defaults to 512 (``PAD_TOKEN_ID``), which is outside the RVQ
+        codebook [0, 511].  Using 0 here would silently drop all genuine
+        token-0 targets from supervision — see ``src/constants.py`` for
+        the full rationale.
     label_smoothing : float, default=0.0
         Amount of label smoothing to apply.
     reduction : str, default='mean'
@@ -37,7 +41,7 @@ class RVQCrossEntropyLoss(nn.Module):
 
     def __init__(
         self,
-        ignore_index: int = 0,
+        ignore_index: int = 512,
         label_smoothing: float = 0.0,
         reduction: str = "mean",
         layer_weights: List[float] = None,
